@@ -51,6 +51,9 @@
   .aviso.bien{background:#e9f5ec; color:var(--ok); border:1px solid #c2e2cb}
   #firma{width:100%; height:190px; border:2px dashed var(--linea); border-radius:10px;
          background:#fff; touch-action:none; display:block}
+  #avisoHoras{position:fixed; left:12px; right:12px; bottom:16px; z-index:60; background:#1f3864; color:#fff;
+    padding:12px 44px 12px 14px; border-radius:10px; box-shadow:0 6px 20px rgba(0,0,0,.25); font-size:15px; display:none}
+  #avisoHoras button{position:absolute; top:6px; right:8px; background:none; border:0; color:#fff; font-size:22px; line-height:1}
   #firma.hay{border-style:solid; border-color:var(--ok)}
   .pista{font-size:12px; color:var(--gris); margin-top:6px; line-height:1.4}
   .item{background:#fff; border:1px solid var(--linea); border-radius:10px; padding:12px;
@@ -500,6 +503,7 @@
      cargador de mas abajo, DESPUES de abrir el almacenamiento grande
      (IndexedDB). Asi la app ya tiene las hojas a la mano desde el primer
      instante, igual que antes con localStorage. -->
+<div id="avisoHoras" role="status"><span id="avisoHorasTxt"></span><button type="button" id="btnCerrarAvisoHoras" aria-label="Cerrar">&times;</button></div>
 <script id="appcodigo" type="text/plain">
 "use strict";
 
@@ -2289,7 +2293,76 @@ async function sincronizar(silencioso){
   }
 }
 
-$("btnSincronizar").onclick = () => sincronizar(false);
+/* ---- horas que manda la PC (sacadas de las capturas del aparato) ----
+   La PC deja en Drive la hora de la primera y de la ultima captura de cada
+   folio. Aqui solo se llenan las horas que la hoja tenga VACIAS y solo si
+   la fecha coincide; lo que tu escribiste no se toca nunca. La hoja se
+   vuelve a dibujar (con su firma) y se sube otra vez sola. */
+function letrasDeMisFolios(){
+  const s = new Set();
+  datos.vales.forEach(v => {
+    const m = String(v.folio || "").match(/^([A-Za-z]{1,3})-/);
+    if(m) s.add(m[1].toUpperCase());
+  });
+  return [...s];
+}
+
+function aplicarHorasDePC(horas){
+  const cambiadas = [];
+  datos.vales.forEach((v, i) => {
+    const h = horas[v.folio];
+    if(!h) return;
+    if(edicionIndice !== null && edicionIndice === i) return;   // la tienes abierta
+    if(h.fecha && v.fecha && h.fecha !== v.fecha) return;       // no es de ese dia
+    let cambio = false;
+    if(!v.hini && h.hini){ v.hini = h.hini; cambio = true; }
+    if(!v.hfin && h.hfin){ v.hfin = h.hfin; cambio = true; }
+    if(cambio){
+      v.sincronizado = false;
+      v.horasDePC = true;
+      cambiadas.push(v.folio);
+    }
+  });
+  return cambiadas;
+}
+
+function mostrarAvisoHoras(texto){
+  $("avisoHorasTxt").textContent = texto;
+  $("avisoHoras").style.display = "block";
+  clearTimeout(mostrarAvisoHoras.t);
+  mostrarAvisoHoras.t = setTimeout(() => { $("avisoHoras").style.display = "none"; }, 9000);
+}
+$("btnCerrarAvisoHoras").onclick = () => { $("avisoHoras").style.display = "none"; };
+
+async function traerHorasDePC(){
+  const url = (datos.ajustes.urlSync || "").trim();
+  const clave = (datos.ajustes.claveSync || "").trim();
+  if(!url || !clave || !navigator.onLine) return [];
+  const letras = letrasDeMisFolios();
+  if(!letras.length) return [];
+  try{
+    const r = await fetch(url + (url.includes("?") ? "&" : "?") + "accion=horas&clave=" +
+                          encodeURIComponent(clave) + "&letras=" + encodeURIComponent(letras.join(",")));
+    const res = await r.json();
+    if(!res || !res.ok || !res.horas) return [];
+    const cambiadas = aplicarHorasDePC(res.horas);
+    if(cambiadas.length){
+      guardar(); pintarLista(); actualizarEstadoSync();
+      mostrarAvisoHoras("Se pusieron las horas de la compu en " + cambiadas.length +
+                        " hoja(s): " + cambiadas.join(", ") + ". Se vuelven a subir solas.");
+    }
+    return cambiadas;
+  }catch(e){
+    return [];   // script viejo o sin señal: no pasa nada, se intenta despues
+  }
+}
+
+async function traerHorasYSubir(silencioso){
+  await traerHorasDePC();
+  return sincronizar(silencioso);
+}
+
+$("btnSincronizar").onclick = () => traerHorasYSubir(false);
 
 $("btnProbarSync").onclick = async () => {
   const url = $("aUrl").value.trim();
@@ -2310,10 +2383,10 @@ $("btnProbarSync").onclick = async () => {
 };
 
 // reintenta solo al recuperar señal
-window.addEventListener("online", () => sincronizar(true));
+window.addEventListener("online", () => traerHorasYSubir(true));
 
 /* ====================== version ====================== */
-const VERSION = "v26 · 4-nov-2026";
+const VERSION = "v27 · 3-dic-2026";
 $("version").textContent = VERSION;
 
 $("btnActualizar").onclick = async () => {
@@ -2379,7 +2452,7 @@ if("serviceWorker" in navigator){
 limpiarFormulario();
 actualizarEstadoSync();
 actualizarEspacioUsado();
-if(datos.ajustes.urlSync) sincronizar(true);
+if(datos.ajustes.urlSync) traerHorasYSubir(true);
 ajustarLienzo();
 window.addEventListener("resize", ajustarLienzo);
 window.addEventListener("orientationchange", () => setTimeout(ajustarLienzo, 300));
