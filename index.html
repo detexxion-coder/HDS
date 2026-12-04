@@ -1201,10 +1201,22 @@ function ordenesEnTexto(texto){
 
 $("btnLeerOrdenCamara").onclick = () => $("archOrdenCamara").click();
 $("btnLeerOrdenGaleria").onclick = () => $("archOrdenGaleria").click();
+// La foto de la orden se guarda (comprimida) con la hoja y se sube a Drive
+// junto con ella, a HDS-hojas/<letra>/ordenes, con el folio, la fecha y la
+// hora en que se tomo. Asi siempre se puede revisar la orden despues, sin
+// buscarla en WhatsApp. Ya subida, en el telefono solo queda la marca.
+let fotoOrdenPendiente = null;
+
 async function procesarFotoOrden(e){
   const archivo = e.target.files[0];
   e.target.value = "";
   if(!archivo) return;
+  try{
+    fotoOrdenPendiente = {
+      img: await comprimirImagen(archivo, 1400, 0.7),
+      tomada: new Date(archivo.lastModified || Date.now()).toISOString()
+    };
+  }catch(err){ fotoOrdenPendiente = null; }
 
   // Tomar la foto de la orden es lo primero que se hace en campo, antes de
   // conectar el aparato. Se aprovecha ese momento para registrar la hora de
@@ -1220,6 +1232,9 @@ async function procesarFotoOrden(e){
       `<b>${escapar($("hini").value)}</b> (al tomar esta foto).</div>`;
   }
 
+  if(fotoOrdenPendiente){
+    notaHora += '<div class="aviso bien">📎 La foto de la orden se va a subir a Drive junto con la hoja.</div>';
+  }
   const caja = $("avisoOcr");
   caja.innerHTML = notaHora + '<div class="aviso oj">Leyendo la foto… puede tardar unos segundos.</div>';
 
@@ -1308,6 +1323,8 @@ function nuevoVale(conFirma){
     // los comentarios son privados del telefono; comentariosEnProgreso trae
     // los que ya tenia (si se esta editando) mas los que se agregaron ahora
     comentarios: comentariosEnProgreso.slice(),
+    // foto de la orden: la nueva si se tomo ahora, o la que ya traia
+    fotoOrden: fotoOrdenPendiente || (editando ? original.fotoOrden : undefined),
   };
   if(editando){
     v.editado = new Date().toISOString();
@@ -1362,6 +1379,7 @@ $("btnCancelarEdicion").onclick = () => {
 };
 
 function limpiarFormulario(){
+  fotoOrdenPendiente = null;
   ["equipo","obs","firmante","orden"].forEach(k => $(k).value = "");
   LAINAS.forEach(m => $("lai" + m.id).value = "");
   $("fuera").checked = false;
@@ -2043,6 +2061,7 @@ $("btnEditarHoja").onclick = () => {
   const v = datos.vales[valeAbierto];
   if(!v) return;
   edicionIndice = valeAbierto;
+  fotoOrdenPendiente = null;
   $("dlgVale").close();
 
   $("folio").value = v.folio;
@@ -2278,7 +2297,15 @@ async function sincronizar(silencioso){
     const res = await r.json();
     if(!res.ok) throw new Error(res.error || "respuesta inesperada");
     const subidas = new Set(res.guardadas || []);
-    pend.forEach(v => { if(subidas.has(v.folio)){ v.sincronizado = true; v.exportado = true; } });
+    pend.forEach(v => {
+      if(subidas.has(v.folio)){
+        v.sincronizado = true; v.exportado = true;
+        // la foto de la orden ya quedo en Drive: se libera el espacio
+        if(v.fotoOrden && v.fotoOrden.img && res.fotosOrden !== false){
+          v.fotoOrden = {tomada: v.fotoOrden.tomada, subida: true};
+        }
+      }
+    });
     guardar(); pintarLista(); actualizarEstadoSync(); actualizarSubtitulo();
     if(!silencioso) alert("Listo: se subieron " + subidas.size + " hoja(s).");
     return true;
@@ -2386,7 +2413,7 @@ $("btnProbarSync").onclick = async () => {
 window.addEventListener("online", () => traerHorasYSubir(true));
 
 /* ====================== version ====================== */
-const VERSION = "v27 · 3-dic-2026";
+const VERSION = "v28 · 3-dic-2026";
 $("version").textContent = VERSION;
 
 $("btnActualizar").onclick = async () => {
