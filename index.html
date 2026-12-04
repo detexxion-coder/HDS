@@ -2344,6 +2344,7 @@ function aplicarHorasDePC(horas){
     let cambio = false;
     if(!v.hini && h.hini){ v.hini = h.hini; cambio = true; }
     if(!v.hfin && h.hfin){ v.hfin = h.hfin; cambio = true; }
+    if(!(v.orden || "").trim() && h.orden){ v.orden = h.orden; cambio = true; }
     if(cambio){
       v.sincronizado = false;
       v.horasDePC = true;
@@ -2375,7 +2376,7 @@ async function traerHorasDePC(){
     const cambiadas = aplicarHorasDePC(res.horas);
     if(cambiadas.length){
       guardar(); pintarLista(); actualizarEstadoSync();
-      mostrarAvisoHoras("Se pusieron las horas de la compu en " + cambiadas.length +
+      mostrarAvisoHoras("Se pusieron las horas y/o la OT de la compu en " + cambiadas.length +
                         " hoja(s): " + cambiadas.join(", ") + ". Se vuelven a subir solas.");
     }
     return cambiadas;
@@ -2413,7 +2414,7 @@ $("btnProbarSync").onclick = async () => {
 window.addEventListener("online", () => traerHorasYSubir(true));
 
 /* ====================== version ====================== */
-const VERSION = "v28 · 3-dic-2026";
+const VERSION = "v29 · 3-dic-2026";
 $("version").textContent = VERSION;
 
 $("btnActualizar").onclick = async () => {
