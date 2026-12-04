@@ -2287,31 +2287,41 @@ async function sincronizar(silencioso){
     return true;
   }
   if(!silencioso) $("btnSincronizar").disabled = true;
+  // Se suben de 3 en 3: si se mandan muchas hojas juntas (cada una lleva su
+  // imagen) el envio pesa varios MB y el telefono lo corta ("Failed to fetch").
+  const subidas = new Set();
   try{
-    const paquete = {clave: clave, hojas: await conImagenes(pend)};
-    const r = await fetch(url, {
-      method: "POST",
-      headers: {"Content-Type": "text/plain;charset=utf-8"},
-      body: JSON.stringify(paquete)
-    });
-    const res = await r.json();
-    if(!res.ok) throw new Error(res.error || "respuesta inesperada");
-    const subidas = new Set(res.guardadas || []);
-    pend.forEach(v => {
-      if(subidas.has(v.folio)){
-        v.sincronizado = true; v.exportado = true;
-        // la foto de la orden ya quedo en Drive: se libera el espacio
-        if(v.fotoOrden && v.fotoOrden.img && res.fotosOrden !== false){
-          v.fotoOrden = {tomada: v.fotoOrden.tomada, subida: true};
+    for(let i = 0; i < pend.length; i += 3){
+      const lote = pend.slice(i, i + 3);
+      const paquete = {clave: clave, hojas: await conImagenes(lote)};
+      const r = await fetch(url, {
+        method: "POST",
+        headers: {"Content-Type": "text/plain;charset=utf-8"},
+        body: JSON.stringify(paquete)
+      });
+      const res = await r.json();
+      if(!res.ok) throw new Error(res.error || "respuesta inesperada");
+      const ok = new Set(res.guardadas || []);
+      lote.forEach(v => {
+        if(ok.has(v.folio)){
+          subidas.add(v.folio);
+          v.sincronizado = true; v.exportado = true;
+          // la foto de la orden ya quedo en Drive: se libera el espacio
+          if(v.fotoOrden && v.fotoOrden.img && res.fotosOrden !== false){
+            v.fotoOrden = {tomada: v.fotoOrden.tomada, subida: true};
+          }
         }
-      }
-    });
+      });
+      guardar();   // lo que ya subio queda marcado aunque falle el siguiente lote
+    }
     guardar(); pintarLista(); actualizarEstadoSync(); actualizarSubtitulo();
     if(!silencioso) alert("Listo: se subieron " + subidas.size + " hoja(s).");
     return true;
   }catch(e){
     if(!silencioso){
-      alert("No se pudo subir.\n\n" + (e && e.message ? e.message : e) +
+      guardar(); pintarLista(); actualizarEstadoSync();
+      alert((subidas.size ? "Se subieron " + subidas.size + " hoja(s), pero el resto no.\n\n" : "No se pudo subir.\n\n") +
+            (e && e.message ? e.message : e) +
             "\n\nLas hojas siguen guardadas aquí y se reintenta después.");
     }
     return false;
@@ -2414,7 +2424,7 @@ $("btnProbarSync").onclick = async () => {
 window.addEventListener("online", () => traerHorasYSubir(true));
 
 /* ====================== version ====================== */
-const VERSION = "v29 · 3-dic-2026";
+const VERSION = "v30 · 3-dic-2026";
 $("version").textContent = VERSION;
 
 $("btnActualizar").onclick = async () => {
